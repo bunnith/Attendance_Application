@@ -1,132 +1,183 @@
-import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
-void main() {
-  runApp(const MyApp());
+import 'core/api/app_colors.dart';
+import 'core/api/app_constants.dart';
+import 'core/providers/providers.dart';
+import 'core/services/notification_service.dart';
+import 'features/auth/screen/qr_onboarding_page.dart';
+import 'features/emp_main_page.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Load environment configuration
+  await _loadEnvironment();
+
+  // Initialize Hive (local storage)
+  await Hive.initFlutter();
+
+  // Initialize Firebase
+  await _initializeFirebase();
+
+  runApp(const ProviderScope(child: AttendanceApp()));
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: LocationTestPage(),
-      debugShowCheckedModeBanner: false,
-    );
+/// Load the appropriate .env file based on build mode
+Future<void> _loadEnvironment() async {
+  try {
+    final envFile = kReleaseMode ? '.env.production' : '.env.development';
+    await dotenv.load(fileName: envFile);
+    debugPrint('[ENV] Loaded $envFile');
+    debugPrint('[ENV] API URL: ${AppConstants.baseUrl}');
+  } catch (e) {
+    debugPrint('[ENV] Failed to load environment: $e');
+    // App can still work with fallback values in AppConstants
   }
 }
 
-class LocationTestPage extends StatefulWidget {
-  const LocationTestPage({super.key});
-
-  @override
-  State<LocationTestPage> createState() => _LocationTestPageState();
+/// Initialize Firebase for push notifications
+Future<void> _initializeFirebase() async {
+  try {
+    await Firebase.initializeApp();
+    debugPrint('[Firebase] Initialized successfully');
+  } catch (e) {
+    debugPrint('[Firebase] Initialization failed: $e');
+    // App can still work without Firebase (no push notifications)
+  }
 }
 
-class _LocationTestPageState extends State<LocationTestPage> {
-  Position? _position;
-  double? _distance;
-  double? _accuracy;
+class AttendanceApp extends ConsumerStatefulWidget {
+  const AttendanceApp({Key? key}) : super(key: key);
 
-  /// Replace with your office location11.544227802366102, 104.90738140002381
-  final double officeLat = 11.544227802366102;
-  final double officeLng = 104.90738140002381;
+  @override
+  ConsumerState<AttendanceApp> createState() => _AttendanceAppState();
+}
 
-  final double allowedRadius = 50; // meters
-
-  StreamSubscription<Position>? _stream;
-
+class _AttendanceAppState extends ConsumerState<AttendanceApp> {
   @override
   void initState() {
     super.initState();
-    _startListening();
+    // Initialize notification service after app is built
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initializeNotifications();
+    });
   }
 
-  Future<void> _startListening() async {
-    await Permission.location.request();
-
-    LocationPermission permission = await Geolocator.requestPermission();
-
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      return;
+  Future<void> _initializeNotifications() async {
+    try {
+      final notificationService = ref.read(notificationServiceProvider);
+      await notificationService.initialize();
+      debugPrint('[App] Notification service initialized');
+    } catch (e) {
+      debugPrint('[App] Failed to initialize notifications: $e');
     }
-
-    _stream =
-        Geolocator.getPositionStream(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.best,
-            distanceFilter: 2,
-          ),
-        ).listen((Position position) {
-          double distance = Geolocator.distanceBetween(
-            officeLat,
-            officeLng,
-            position.latitude,
-            position.longitude,
-          );
-
-          setState(() {
-            _position = position;
-            _distance = distance;
-            _accuracy = position.accuracy;
-          });
-        });
-  }
-
-  bool get insideOffice {
-    if (_distance == null) return false;
-    return _distance! <= allowedRadius;
-  }
-
-  @override
-  void dispose() {
-    _stream?.cancel();
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text("Office GPS Test")),
-      body: Center(
-        child: _position == null
-            ? const Text("Waiting for location...")
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text("Latitude: ${_position!.latitude}"),
-                  Text("Longitude: ${_position!.longitude}"),
-                  const SizedBox(height: 10),
-
-                  Text("Accuracy: ${_accuracy!.toStringAsFixed(2)} m"),
-
-                  const SizedBox(height: 10),
-
-                  Text(
-                    "Distance from office: ${_distance!.toStringAsFixed(2)} m",
-                    style: const TextStyle(fontSize: 18),
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: insideOffice ? Colors.green : Colors.red,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      insideOffice ? "INSIDE OFFICE ✅" : "OUTSIDE OFFICE ❌",
-                      style: const TextStyle(color: Colors.white, fontSize: 18),
-                    ),
-                  ),
-                ],
-              ),
+    return MaterialApp(
+      title: 'Employee Portal',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorSchemeSeed: AppColors.primary,
+        useMaterial3: true,
+        scaffoldBackgroundColor: AppColors.background,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: AppColors.primary,
+          centerTitle: true,
+          elevation: 0,
+          titleTextStyle: AppTextStyles.appBar,
+          iconTheme: IconThemeData(color: Colors.white),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        ),
       ),
+      home: const _AuthGate(),
     );
+  }
+}
+
+class _AuthGate extends ConsumerStatefulWidget {
+  const _AuthGate();
+
+  @override
+  ConsumerState<_AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends ConsumerState<_AuthGate> {
+  @override
+  void initState() {
+    super.initState();
+  }
+
+  /// Called when user is authenticated - register FCM token and fetch locations
+  Future<void> _onAuthenticated() async {
+    try {
+      // Register FCM token with backend
+      final notificationService = ref.read(notificationServiceProvider);
+      await notificationService.getAndRegisterToken();
+
+      // Fetch unread notification count
+      await notificationService.fetchUnreadCount();
+
+      debugPrint('[Auth] Post-authentication setup complete');
+    } catch (e) {
+      debugPrint('[Auth] Post-authentication setup failed: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final authState = ref.watch(authProvider);
+
+    // Trigger post-auth setup when authenticated
+    ref.listen(authProvider, (previous, next) {
+      if (previous?.status != AuthStatus.authenticated &&
+          next.status == AuthStatus.authenticated) {
+        _onAuthenticated();
+      }
+    });
+
+    switch (authState.status) {
+      case AuthStatus.loading:
+        return const Scaffold(
+          backgroundColor: Color(0xFF0A0E21),
+          body: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.business_center, color: Colors.white, size: 64),
+                SizedBox(height: 16),
+                Text(
+                  'Employee Portal',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                SizedBox(height: 24),
+                CircularProgressIndicator(color: Colors.white),
+              ],
+            ),
+          ),
+        );
+      case AuthStatus.authenticated:
+        return const EmpMainPage();
+      case AuthStatus.unauthenticated:
+        return const QrOnboardingPage();
+    }
   }
 }

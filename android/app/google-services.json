@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "562845767902",
+    "project_id": "attendance-system-f5951",
+    "storage_bucket": "attendance-system-f5951.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:562845767902:android:8208cbd6c270ae06e30a4f",
+        "android_client_info": {
+          "package_name": "com.flycheck.attendance"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBfCu2vLOFjF9IkpbkI89f1alWKFdKEp0s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

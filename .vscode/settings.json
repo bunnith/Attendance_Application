@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "C:/Users/Nith/attendance_app/linux"
+  "cmake.sourceDirectory": "C:/Users/Nith/attendance_app/linux",
+  "java.configuration.updateBuildConfiguration": "interactive"
 }

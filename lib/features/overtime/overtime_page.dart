@@ -13,78 +13,97 @@ class OvertimePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final overtimeAsync = ref.watch(overtimeProvider);
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const OvertimeRequestForm())),
-              icon: const Icon(Icons.add, color: Colors.white),
-              label: const Text('New Overtime Request',
-                  style: TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.w600)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        elevation: 0,
+        title: const Text('Overtime', style: AppTextStyles.appBar),
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () => Navigator.pop(context),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh, color: Colors.white),
+            onPressed: () => ref.invalidate(overtimeProvider),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const OvertimeRequestForm())),
+                icon: const Icon(Icons.add, color: Colors.white),
+                label: const Text('New Overtime Request',
+                    style: TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w600)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
               ),
             ),
           ),
-        ),
-        Expanded(
-          child: overtimeAsync.when(
-            data: (result) {
-              if (result.data.isEmpty) {
-                return Center(
-                    child: Text('No overtime requests yet.',
-                        style: TextStyle(color: Colors.grey[500])));
-              }
-              return RefreshIndicator(
-                onRefresh: () async => ref.invalidate(overtimeProvider),
-                child: ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: result.data.length,
-                  itemBuilder: (_, i) => _OvertimeCard(
-                    item: result.data[i],
-                    onCancel: () async {
-                      try {
-                        await ref
-                            .read(employeeServiceProvider)
-                            .cancelOvertime(result.data[i].id);
-                        ref.invalidate(overtimeProvider);
-                      } catch (e) {
-                        if (context.mounted)
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                              content: Text(e.toString()),
-                              backgroundColor: AppColors.error));
-                      }
-                    },
+          Expanded(
+            child: overtimeAsync.when(
+              data: (result) {
+                if (result.data.isEmpty) {
+                  return Center(
+                      child: Text('No overtime requests yet.',
+                          style: TextStyle(color: Colors.grey[500])));
+                }
+                return RefreshIndicator(
+                  onRefresh: () async => ref.invalidate(overtimeProvider),
+                  child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: result.data.length,
+                    itemBuilder: (_, i) => _OvertimeCard(
+                      item: result.data[i],
+                      onCancel: () async {
+                        try {
+                          await ref
+                              .read(employeeServiceProvider)
+                              .cancelOvertime(result.data[i].id);
+                          ref.invalidate(overtimeProvider);
+                        } catch (e) {
+                          if (context.mounted)
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                content: Text(e.toString()),
+                                backgroundColor: AppColors.error));
+                        }
+                      },
+                    ),
                   ),
-                ),
-              );
-            },
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(
-                child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(e.toString(),
-                    style: const TextStyle(color: AppColors.error)),
-                const SizedBox(height: 12),
-                ElevatedButton(
-                    onPressed: () => ref.invalidate(overtimeProvider),
-                    child: const Text('Retry')),
-              ],
-            )),
+                );
+              },
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(
+                  child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(e.toString(),
+                      style: const TextStyle(color: AppColors.error)),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                      onPressed: () => ref.invalidate(overtimeProvider),
+                      child: const Text('Retry')),
+                ],
+              )),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

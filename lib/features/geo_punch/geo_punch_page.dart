@@ -8,6 +8,7 @@ import '../../core/api/app_colors.dart';
 import '../../core/providers/providers.dart';
 import '../../core/services/employee_service.dart';
 import '../../core/services/device_service.dart';
+import '../../widgets/success_dialog.dart';
 
 class GeoPunchPage extends ConsumerStatefulWidget {
   const GeoPunchPage({Key? key}) : super(key: key);
@@ -49,6 +50,38 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
     } else {
       _getLocation();
     }
+
+    // Listen for user data changes (e.g., when admin updates checkin_mode)
+    ref.listenManual(authProvider, (previous, next) {
+      if (previous?.user?.checkinMode != next.user?.checkinMode) {
+        final user = next.user;
+        if (user != null) {
+          // Update selected method if current one is no longer available
+          if (_selectedMethod == 'gps' && !user.canUseGps) {
+            if (user.canUseQr) {
+              setState(() => _selectedMethod = 'qr');
+            }
+          } else if (_selectedMethod == 'qr' && !user.canUseQr) {
+            if (user.canUseGps) {
+              setState(() {
+                _selectedMethod = 'gps';
+                _getLocation();
+              });
+            }
+          }
+          // If new method became available and we had none before
+          else if (_selectedMethod == 'gps' &&
+              !previous!.user!.canUseGps &&
+              user.canUseGps) {
+            setState(() => _getLocation());
+          } else if (_selectedMethod == 'qr' &&
+              !previous!.user!.canUseQr &&
+              user.canUseQr) {
+            setState(() {});
+          }
+        }
+      }
+    });
   }
 
   @override
@@ -151,10 +184,10 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
           _marked = true;
         });
         ref.invalidate(todayAttendanceProvider);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Attendance marked successfully!'),
-              backgroundColor: AppColors.success),
+        CheckInSuccessDialog.show(
+          context,
+          time: formatCurrentTime(),
+          method: 'GPS',
         );
       }
     } catch (e) {
@@ -217,10 +250,10 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
           _marked = true;
         });
         ref.invalidate(todayAttendanceProvider);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('QR Check-in successful!'),
-              backgroundColor: AppColors.success),
+        CheckInSuccessDialog.show(
+          context,
+          time: formatCurrentTime(),
+          method: 'QR Code',
         );
       }
     } catch (e) {
@@ -240,6 +273,18 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
     final canUseGps = user?.canUseGps ?? true;
     final canUseQr = user?.canUseQr ?? false;
     final now = DateFormat('MMM dd, yyyy  hh:mm a').format(DateTime.now());
+
+    // Auto-correct selected method if current one is no longer valid
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_selectedMethod == 'gps' && !canUseGps && canUseQr) {
+        setState(() => _selectedMethod = 'qr');
+      } else if (_selectedMethod == 'qr' && !canUseQr && canUseGps) {
+        setState(() {
+          _selectedMethod = 'gps';
+          if (_lat == null && _error == null) _getLocation();
+        });
+      }
+    });
 
     // If user can't use any method, show message
     if (!canUseGps && !canUseQr) {
@@ -291,6 +336,16 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
           if (_selectedMethod == 'qr' && canUseQr) ...[
             _buildQrSection(),
           ],
+
+          // If only GPS is available (no tabs), show GPS section
+          if (!canUseQr && canUseGps && _selectedMethod != 'gps') ...[
+            _buildGpsSection(now),
+          ],
+
+          // If only QR is available (no tabs), show QR section
+          if (!canUseGps && canUseQr && _selectedMethod != 'qr') ...[
+            _buildQrSection(),
+          ],
         ],
       ),
     );
@@ -299,16 +354,20 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
   Widget _buildMethodTabs(bool canUseGps, bool canUseQr) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.grey[200],
-        borderRadius: BorderRadius.circular(12),
+        color: Colors.grey[100],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: Colors.grey[200]!,
+          width: 1.5,
+        ),
       ),
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(6),
       child: Row(
         children: [
           if (canUseGps)
             Expanded(
               child: _buildTabButton(
-                icon: Icons.my_location,
+                icon: Icons.my_location_rounded,
                 label: 'GPS',
                 isSelected: _selectedMethod == 'gps',
                 onTap: () {
@@ -317,10 +376,11 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
                 },
               ),
             ),
+          if (canUseGps && canUseQr) const SizedBox(width: 8),
           if (canUseQr)
             Expanded(
               child: _buildTabButton(
-                icon: Icons.qr_code_scanner,
+                icon: Icons.qr_code_scanner_rounded,
                 label: 'QR Code',
                 isSelected: _selectedMethod == 'qr',
                 onTap: () => setState(() => _selectedMethod = 'qr'),
@@ -339,26 +399,38 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
   }) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: BoxDecoration(
           color: isSelected ? AppColors.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: AppColors.primary.withOpacity(0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : [],
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
               icon,
-              size: 20,
+              size: 22,
               color: isSelected ? Colors.white : Colors.grey[600],
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             Text(
               label,
               style: TextStyle(
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
                 color: isSelected ? Colors.white : Colors.grey[600],
+                letterSpacing: 0.2,
               ),
             ),
           ],
@@ -370,163 +442,329 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
   Widget _buildGpsSection(String now) {
     return Column(
       children: [
-        // Location visual
+        // Modern location status card
         Container(
-          height: 200,
+          height: 240,
           width: double.infinity,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            color: const Color(0xFFE8F0FE),
-            border: Border.all(color: AppColors.primary.withOpacity(0.3)),
+            borderRadius: BorderRadius.circular(24),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                AppColors.primary.withOpacity(0.08),
+                AppColors.primary.withOpacity(0.03),
+              ],
+            ),
+            border: Border.all(
+              color: AppColors.primary.withOpacity(0.2),
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primary.withOpacity(0.08),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
           child: Center(
             child: _loadingLocation
-                ? const CircularProgressIndicator()
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const CircularProgressIndicator(
+                        color: AppColors.primary,
+                        strokeWidth: 3,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Getting your location...',
+                        style: TextStyle(
+                          color: Colors.grey[600],
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  )
                 : _error != null
-                    ? Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.location_off,
-                              color: AppColors.error, size: 48),
-                          const SizedBox(height: 8),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Text(_error!,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                    color: AppColors.error, fontSize: 13)),
-                          ),
-                          const SizedBox(height: 12),
-                          if (_errorType == 'service_disabled')
-                            OutlinedButton.icon(
-                              onPressed: () async {
-                                await Geolocator.openLocationSettings();
-                              },
-                              icon: const Icon(Icons.settings, size: 18),
-                              label: const Text('Open Location Settings'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.primary,
-                                side:
-                                    const BorderSide(color: AppColors.primary),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
+                    ? Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: AppColors.error.withOpacity(0.1),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.location_off_rounded,
+                                color: AppColors.error,
+                                size: 48,
                               ),
                             ),
-                          if (_errorType == 'permission_denied_forever')
-                            OutlinedButton.icon(
-                              onPressed: () async {
-                                await openAppSettings();
-                              },
-                              icon: const Icon(Icons.settings, size: 18),
-                              label: const Text('Open App Settings'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.primary,
-                                side:
-                                    const BorderSide(color: AppColors.primary),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
+                            const SizedBox(height: 16),
+                            Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: AppColors.error,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                          const SizedBox(height: 4),
-                          TextButton(
-                              onPressed: _getLocation,
-                              child: const Text('Retry')),
-                        ],
+                            const SizedBox(height: 16),
+                            if (_errorType == 'service_disabled')
+                              ElevatedButton.icon(
+                                onPressed: () async {
+                                  await Geolocator.openLocationSettings();
+                                },
+                                icon: const Icon(Icons.settings_rounded,
+                                    size: 18),
+                                label: const Text('Open Location Settings'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.primary,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 20, vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            if (_errorType == 'permission_denied_forever')
+                              ElevatedButton.icon(
+                                onPressed: () async {
+                                  await openAppSettings();
+                                },
+                                icon: const Icon(Icons.settings_rounded,
+                                    size: 18),
+                                label: const Text('Open App Settings'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.primary,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 20, vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            if (_errorType != 'service_disabled' &&
+                                _errorType != 'permission_denied_forever')
+                              TextButton.icon(
+                                onPressed: _getLocation,
+                                icon: const Icon(Icons.refresh_rounded),
+                                label: const Text('Retry'),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.primary,
+                                ),
+                              ),
+                          ],
+                        ),
                       )
                     : Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.location_on,
-                              color: AppColors.primary, size: 48),
-                          const SizedBox(height: 4),
-                          const Text('Your Location',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.primary)),
+                          Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withOpacity(0.15),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.location_on_rounded,
+                              color: AppColors.primary,
+                              size: 56,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Location Acquired',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                           if (_accuracy != null)
-                            Text('Accuracy: ${_accuracy!.toStringAsFixed(1)}m',
-                                style: TextStyle(
-                                    color: Colors.grey[600], fontSize: 12)),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: AppColors.success.withOpacity(0.15),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: AppColors.success.withOpacity(0.3),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.gps_fixed_rounded,
+                                    size: 14,
+                                    color: AppColors.success,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Accuracy: ${_accuracy!.toStringAsFixed(1)}m',
+                                    style: const TextStyle(
+                                      color: AppColors.success,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
 
-        // Location info
+        // Location details card
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: Colors.grey[200]!,
+              width: 1.5,
+            ),
             boxShadow: [
               BoxShadow(
-                  color: Colors.black.withOpacity(0.06),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3))
+                color: Colors.black.withOpacity(0.04),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
             ],
           ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.location_on,
-                      color: AppColors.primary, size: 18),
-                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.pin_drop_rounded,
+                      color: AppColors.primary,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
-                      child: Text(_address,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w500, fontSize: 13))),
+                    child: Text(
+                      _address,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        color: AppColors.darkGrey,
+                      ),
+                    ),
+                  ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Text(now,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: AppColors.darkGrey)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Icon(
+                    Icons.access_time_rounded,
+                    size: 16,
+                    color: Colors.grey[600],
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    now,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w500,
+                      fontSize: 13,
+                      color: Colors.grey[700],
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
 
-        // GPS Check-in Button
+        // GPS Check-in Button with enhanced design
         SizedBox(
           width: double.infinity,
-          height: 56,
-          child: ElevatedButton.icon(
+          height: 58,
+          child: ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: _marked ? AppColors.success : AppColors.primary,
+              foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-              elevation: 4,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              elevation: _marked ? 0 : 4,
+              shadowColor: AppColors.primary.withOpacity(0.4),
             ),
             onPressed:
                 (_isMarking || _marked || _loadingLocation || _error != null)
                     ? null
                     : _markGpsAttendance,
-            icon: _isMarking
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                        color: Colors.white, strokeWidth: 2))
-                : Icon(_marked ? Icons.check : Icons.my_location,
-                    color: Colors.white),
-            label: Text(
-              _isMarking
-                  ? 'Checking in...'
-                  : _marked
-                      ? 'Checked In!'
-                      : 'GPS Check-In',
-              style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white),
-            ),
+            child: _isMarking
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: const [
+                      SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2.5,
+                        ),
+                      ),
+                      SizedBox(width: 12),
+                      Text(
+                        'Checking in...',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        _marked
+                            ? Icons.check_circle_rounded
+                            : Icons.my_location_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        _marked ? 'Checked In!' : 'Clock-In via GPS',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         ),
         const SizedBox(height: 24),
@@ -537,38 +775,68 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
   Widget _buildQrSection() {
     return Column(
       children: [
-        // QR visual
+        // Enhanced QR visual card
         Container(
-          height: 250,
+          height: 280,
           width: double.infinity,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            color: const Color(0xFFF3E8FF),
-            border: Border.all(color: Colors.purple.withOpacity(0.3)),
+            borderRadius: BorderRadius.circular(24),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                AppColors.primary.withOpacity(0.08),
+                AppColors.primary.withOpacity(0.03),
+              ],
+            ),
+            border: Border.all(
+              color: AppColors.primary.withOpacity(0.2),
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primary.withOpacity(0.08),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.qr_code_2,
-                  size: 80, color: Colors.purple.withOpacity(0.6)),
-              const SizedBox(height: 16),
-              const Text(
-                'Scan QR Code',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                  color: Colors.purple,
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withOpacity(0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.qr_code_2_rounded,
+                  size: 88,
+                  color: AppColors.primary.withOpacity(0.7),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 20),
+              const Text(
+                'QR Code Scanner',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 20,
+                  color: AppColors.primary,
+                  letterSpacing: 0.3,
+                ),
+              ),
+              const SizedBox(height: 10),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
+                padding: const EdgeInsets.symmetric(horizontal: 40),
                 child: Text(
                   'Scan the QR code at your office location to check in',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: Colors.purple[300],
-                    fontSize: 13,
+                    color: Colors.grey[600],
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    height: 1.4,
                   ),
                 ),
               ),
@@ -577,37 +845,67 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
         ),
         const SizedBox(height: 24),
 
-        // QR Scan Button
+        // QR Scan Button with enhanced design
         SizedBox(
           width: double.infinity,
-          height: 56,
-          child: ElevatedButton.icon(
+          height: 58,
+          child: ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: _marked ? AppColors.success : Colors.purple,
+              backgroundColor: _marked ? AppColors.success : AppColors.primary,
+              foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-              elevation: 4,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              elevation: _marked ? 0 : 4,
+              shadowColor: AppColors.primary.withOpacity(0.4),
             ),
             onPressed: (_isMarking || _marked) ? null : _openQrScanner,
-            icon: _isMarking
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                        color: Colors.white, strokeWidth: 2))
-                : Icon(_marked ? Icons.check : Icons.qr_code_scanner,
-                    color: Colors.white),
-            label: Text(
-              _isMarking
-                  ? 'Checking in...'
-                  : _marked
-                      ? 'Checked In!'
-                      : 'Scan QR Code',
-              style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white),
-            ),
+            child: _isMarking
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: const [
+                      SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2.5,
+                        ),
+                      ),
+                      SizedBox(width: 12),
+                      Text(
+                        'Checking in...',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        _marked
+                            ? Icons.check_circle_rounded
+                            : Icons.qr_code_scanner_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        _marked ? 'Checked In!' : 'Scan QR Code',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         ),
         const SizedBox(height: 24),
@@ -616,7 +914,7 @@ class _GeoPunchPageState extends ConsumerState<GeoPunchPage>
   }
 }
 
-// QR Scanner Page
+// QR Scanner Page with Enhanced UI
 class _QrScannerPage extends StatefulWidget {
   final Function(String) onScanned;
 
@@ -626,9 +924,12 @@ class _QrScannerPage extends StatefulWidget {
   State<_QrScannerPage> createState() => _QrScannerPageState();
 }
 
-class _QrScannerPageState extends State<_QrScannerPage> {
+class _QrScannerPageState extends State<_QrScannerPage>
+    with SingleTickerProviderStateMixin {
   MobileScannerController? _controller;
   bool _hasScanned = false;
+  late AnimationController _animationController;
+  late Animation<double> _scanAnimation;
 
   @override
   void initState() {
@@ -637,11 +938,22 @@ class _QrScannerPageState extends State<_QrScannerPage> {
       detectionSpeed: DetectionSpeed.normal,
       facing: CameraFacing.back,
     );
+
+    // Setup scanning animation
+    _animationController = AnimationController(
+      duration: const Duration(milliseconds: 2000),
+      vsync: this,
+    )..repeat(reverse: true);
+
+    _scanAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
+    );
   }
 
   @override
   void dispose() {
     _controller?.dispose();
+    _animationController.dispose();
     super.dispose();
   }
 
@@ -662,53 +974,241 @@ class _QrScannerPageState extends State<_QrScannerPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        title:
-            const Text('Scan QR Code', style: TextStyle(color: Colors.white)),
-        leading: IconButton(
-          icon: const Icon(Icons.close, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.flash_on, color: Colors.white),
-            onPressed: () => _controller?.toggleTorch(),
-          ),
-          IconButton(
-            icon: const Icon(Icons.flip_camera_ios, color: Colors.white),
-            onPressed: () => _controller?.switchCamera(),
-          ),
-        ],
-      ),
+      backgroundColor: Colors.black,
       body: Stack(
         children: [
+          // Camera preview
           MobileScanner(
             controller: _controller,
             onDetect: _onDetect,
           ),
-          // Overlay with scanning frame
-          Center(
+
+          // Top gradient overlay
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 120,
             child: Container(
-              width: 250,
-              height: 250,
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.white, width: 2),
-                borderRadius: BorderRadius.circular(16),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withOpacity(0.7),
+                    Colors.transparent,
+                  ],
+                ),
               ),
             ),
           ),
-          // Instructions
+
+          // Title and controls
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: IconButton(
+                      icon: const Icon(Icons.close_rounded,
+                          color: Colors.white, size: 28),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  const Expanded(
+                    child: Text(
+                      'QR Attendance Scanner',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black54,
+                            blurRadius: 10,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: IconButton(
+                      icon: const Icon(Icons.flash_on_rounded,
+                          color: Colors.white),
+                      onPressed: () => _controller?.toggleTorch(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: IconButton(
+                      icon: const Icon(Icons.flip_camera_ios_rounded,
+                          color: Colors.white),
+                      onPressed: () => _controller?.switchCamera(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // Animated scanning frame
+          Center(
+            child: AnimatedBuilder(
+              animation: _scanAnimation,
+              builder: (context, child) {
+                return Container(
+                  width: 280,
+                  height: 280,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: AppColors.primary
+                          .withOpacity(0.8 + (_scanAnimation.value * 0.2)),
+                      width: 3,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primary
+                            .withOpacity(0.4 + (_scanAnimation.value * 0.3)),
+                        blurRadius: 20 + (_scanAnimation.value * 10),
+                        spreadRadius: 2 + (_scanAnimation.value * 3),
+                      ),
+                    ],
+                  ),
+                  child: Stack(
+                    children: [
+                      // Corner decorations
+                      Positioned(
+                          top: -2, left: -2, child: _buildCornerDecoration()),
+                      Positioned(
+                          top: -2,
+                          right: -2,
+                          child: _buildCornerDecoration(isRight: true)),
+                      Positioned(
+                          bottom: -2,
+                          left: -2,
+                          child: _buildCornerDecoration(isBottom: true)),
+                      Positioned(
+                          bottom: -2,
+                          right: -2,
+                          child: _buildCornerDecoration(
+                              isRight: true, isBottom: true)),
+
+                      // Scanning line animation
+                      Positioned(
+                        top: _scanAnimation.value * 260,
+                        left: 0,
+                        right: 0,
+                        child: Container(
+                          height: 3,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                Colors.transparent,
+                                AppColors.primary.withOpacity(0.8),
+                                Colors.transparent,
+                              ],
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.primary.withOpacity(0.6),
+                                blurRadius: 10,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // QR icon in center
+                      Center(
+                        child: Icon(
+                          Icons.qr_code_2_rounded,
+                          size: 80,
+                          color: Colors.white.withOpacity(0.2),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+
+          // Bottom instruction with gradient background
           Positioned(
-            bottom: 80,
+            bottom: 0,
             left: 0,
             right: 0,
-            child: Text(
-              'Point camera at the QR code',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white.withOpacity(0.8),
-                fontSize: 16,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [
+                    Colors.black.withOpacity(0.8),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 14),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withOpacity(0.9),
+                          borderRadius: BorderRadius.circular(30),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primary.withOpacity(0.4),
+                              blurRadius: 15,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.center_focus_strong_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            const Text(
+                              'Align QR code within the frame',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -716,4 +1216,64 @@ class _QrScannerPageState extends State<_QrScannerPage> {
       ),
     );
   }
+
+  Widget _buildCornerDecoration({bool isRight = false, bool isBottom = false}) {
+    return Container(
+      width: 40,
+      height: 40,
+      child: CustomPaint(
+        painter: _CornerPainter(
+          isRight: isRight,
+          isBottom: isBottom,
+          color: AppColors.primary,
+        ),
+      ),
+    );
+  }
+}
+
+class _CornerPainter extends CustomPainter {
+  final bool isRight;
+  final bool isBottom;
+  final Color color;
+
+  _CornerPainter({
+    required this.isRight,
+    required this.isBottom,
+    required this.color,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 5
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    final path = Path();
+
+    if (!isRight && !isBottom) {
+      path.moveTo(0, size.height);
+      path.lineTo(0, 0);
+      path.lineTo(size.width, 0);
+    } else if (isRight && !isBottom) {
+      path.moveTo(0, 0);
+      path.lineTo(size.width, 0);
+      path.lineTo(size.width, size.height);
+    } else if (!isRight && isBottom) {
+      path.moveTo(0, 0);
+      path.lineTo(0, size.height);
+      path.lineTo(size.width, size.height);
+    } else {
+      path.moveTo(0, size.height);
+      path.lineTo(size.width, size.height);
+      path.lineTo(size.width, 0);
+    }
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

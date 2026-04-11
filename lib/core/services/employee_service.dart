@@ -90,6 +90,17 @@ class EmployeeService {
     }
   }
 
+  /// Update location for auto geofence check-in/check-out
+  /// This is called by the background geofence service when entering/exiting office zones.
+  /// The backend handles the logic for auto check-in on ENTER and grace-period checkout on EXIT.
+  ///
+  /// Returns a map containing:
+  /// - `inside_geofence`: bool - whether user is inside any office zone
+  /// - `location`: map with id, name, radius if inside
+  /// - `event`: 'enter' | 'exit' | 'enter_waiting' | null
+  /// - `attendance`: attendance record if check-in/out occurred
+  /// - `message`: human-readable status message
+  /// - `grace_period_minutes`: minutes before auto-checkout (on exit)
   Future<Map<String, dynamic>> updateLocation({
     required double lat,
     required double lng,
@@ -114,6 +125,44 @@ class EmployeeService {
     } on DioException catch (e) {
       throw ApiException.fromDioError(e);
     }
+  }
+
+  /// Auto check-in via geofence - wrapper around updateLocation with better semantics.
+  /// Call this when SmartGeofenceService detects entering an office zone.
+  Future<AutoGeofenceResult> autoGeofenceCheckin({
+    required double lat,
+    required double lng,
+    double? accuracy,
+    String? deviceId,
+    String? wifiSsid,
+  }) async {
+    final result = await updateLocation(
+      lat: lat,
+      lng: lng,
+      accuracy: accuracy,
+      isMock: false,
+      deviceId: deviceId,
+      wifiSsid: wifiSsid,
+    );
+    return AutoGeofenceResult.fromJson(result);
+  }
+
+  /// Auto check-out via geofence - wrapper around updateLocation with better semantics.
+  /// Call this when SmartGeofenceService detects exiting an office zone.
+  Future<AutoGeofenceResult> autoGeofenceCheckout({
+    required double lat,
+    required double lng,
+    double? accuracy,
+    String? deviceId,
+  }) async {
+    final result = await updateLocation(
+      lat: lat,
+      lng: lng,
+      accuracy: accuracy,
+      isMock: false,
+      deviceId: deviceId,
+    );
+    return AutoGeofenceResult.fromJson(result);
   }
 
   // ── Leave ──

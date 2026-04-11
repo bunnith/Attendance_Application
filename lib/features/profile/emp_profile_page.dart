@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/app_colors.dart';
 import '../../core/models/models.dart';
 import '../../core/providers/providers.dart';
+import '../../core/services/auto_attendance_service.dart';
+import '../../core/services/battery_aware_service.dart';
 import 'edit_profile_page.dart';
 
 class EmpProfilePage extends ConsumerWidget {
@@ -43,14 +45,20 @@ class _ProfileBody extends ConsumerWidget {
                 CircleAvatar(
                   radius: 48,
                   backgroundColor: Colors.white,
-                  child: Text(
-                    user.initials,
-                    style: const TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.primary,
-                    ),
-                  ),
+                  backgroundImage:
+                      user.profilePhoto != null && user.profilePhoto!.isNotEmpty
+                          ? NetworkImage(user.profilePhoto!)
+                          : null,
+                  child: user.profilePhoto == null || user.profilePhoto!.isEmpty
+                      ? Text(
+                          user.initials,
+                          style: const TextStyle(
+                            fontSize: 32,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                          ),
+                        )
+                      : null,
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -153,7 +161,18 @@ class _ProfileBody extends ConsumerWidget {
               },
             ),
           ),
-          const SizedBox(height: 32),
+          const SizedBox(height: 20),
+
+          // ── Auto Attendance Settings ──
+          if (user.canUseAutoGeofence) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: _AutoAttendanceCard(user: user),
+            ),
+            const SizedBox(height: 20),
+          ],
+
+          const SizedBox(height: 12),
         ],
       ),
     );
@@ -243,5 +262,255 @@ class _ProfileBody extends ConsumerWidget {
         ]),
       ),
     );
+  }
+}
+
+/// Card widget for Auto Attendance settings
+class _AutoAttendanceCard extends StatefulWidget {
+  final AppUser user;
+  const _AutoAttendanceCard({required this.user});
+
+  @override
+  State<_AutoAttendanceCard> createState() => _AutoAttendanceCardState();
+}
+
+class _AutoAttendanceCardState extends State<_AutoAttendanceCard> {
+  late bool _isEnabled;
+  bool _isLoading = false;
+  AutoAttendanceStatus? _status;
+
+  @override
+  void initState() {
+    super.initState();
+    _isEnabled = AutoAttendanceService.instance.isEnabled ||
+        AutoAttendanceService.instance.isPausedForBattery;
+
+    // Listen to status changes
+    AutoAttendanceService.instance.onStatusChange.listen((status) {
+      if (mounted) {
+        setState(() {
+          _status = status;
+          _isEnabled = status.isActive || status.isPausedForBattery;
+        });
+      }
+    });
+  }
+
+  Future<void> _toggleAutoAttendance() async {
+    setState(() => _isLoading = true);
+
+    try {
+      await AutoAttendanceService.instance.toggle(widget.user);
+      setState(() {
+        _isEnabled = AutoAttendanceService.instance.isEnabled ||
+            AutoAttendanceService.instance.isPausedForBattery;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: ${e.toString()}')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final batteryService = BatteryAwareService.instance;
+    final isPaused = AutoAttendanceService.instance.isPausedForBattery;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    Icons.location_on_outlined,
+                    color: AppColors.primary,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Auto Attendance',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.darkGrey,
+                        ),
+                      ),
+                      Text(
+                        'Check in/out automatically at office',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_isLoading)
+                  const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  Switch(
+                    value: _isEnabled,
+                    onChanged: (_) => _toggleAutoAttendance(),
+                    activeColor: AppColors.primary,
+                  ),
+              ],
+            ),
+          ),
+
+          // Status info
+          if (_isEnabled) ...[
+            Divider(height: 1, color: Colors.grey[200]),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  // Status row
+                  _statusRow(
+                    'Status',
+                    isPaused ? 'Paused (low battery)' : 'Active',
+                    isPaused ? Colors.orange : Colors.green,
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Battery row
+                  _statusRow(
+                    'Battery',
+                    '${batteryService.batteryLevel}% (${batteryService.currentPowerMode.name})',
+                    _getBatteryColor(batteryService.batteryLevel),
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Locations row
+                  _statusRow(
+                    'Locations',
+                    '${_status?.locationsCount ?? 0} office(s) monitored',
+                    Colors.blue,
+                  ),
+                ],
+              ),
+            ),
+
+            // Info message
+            if (isPaused)
+              Container(
+                margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.battery_alert, color: Colors.orange, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Auto attendance will resume when battery is charged above 15%',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.orange[800],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+
+          // Permission info when disabled
+          if (!_isEnabled)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Text(
+                'Enable to automatically check in when you arrive at office and check out when you leave.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey[600],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusRow(String label, String value, Color color) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            color: Colors.grey[600],
+          ),
+        ),
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: AppColors.darkGrey,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Color _getBatteryColor(int level) {
+    if (level > 50) return Colors.green;
+    if (level > 20) return Colors.orange;
+    return Colors.red;
   }
 }

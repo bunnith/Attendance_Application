@@ -5,204 +5,226 @@ import '../core/providers/providers.dart';
 import 'dashboard/emp_dash_home.dart';
 import 'profile/emp_profile_page.dart';
 import 'reports/reports_main_page.dart';
-import 'leave/leave_main_page.dart';
-import 'geo_punch/geo_punch_page.dart';
-import 'overtime/overtime_page.dart';
-import 'schedule/schedule_page.dart';
 import 'history/history_page.dart';
 
-enum DrawerSection {
+/// Navigation tab enum for bottom navigation
+enum NavTab {
   home,
-  profile,
-  geoPunch,
-  leaves,
+  history,
   reports,
-  overtime,
-  schedule,
-  history
+  profile,
 }
 
-final drawerSectionProvider =
-    StateProvider<DrawerSection>((ref) => DrawerSection.home);
+/// Provider to track current navigation tab
+final currentTabProvider = StateProvider<NavTab>((ref) => NavTab.home);
 
 class EmpMainPage extends ConsumerWidget {
   const EmpMainPage({Key? key}) : super(key: key);
 
-  String _titleFor(DrawerSection s) {
-    switch (s) {
-      case DrawerSection.home:
-        return 'Home';
-      case DrawerSection.profile:
-        return 'Profile';
-      case DrawerSection.geoPunch:
-        return 'Check In';
-      case DrawerSection.leaves:
-        return 'Leaves';
-      case DrawerSection.reports:
-        return 'Reports';
-      case DrawerSection.overtime:
-        return 'Overtime';
-      case DrawerSection.schedule:
-        return 'Schedule';
-      case DrawerSection.history:
-        return 'History';
-    }
-  }
-
-  Widget _pageFor(DrawerSection s) {
-    switch (s) {
-      case DrawerSection.home:
-        return const EmpDashHome();
-      case DrawerSection.profile:
-        return const EmpProfilePage();
-      case DrawerSection.geoPunch:
-        return const GeoPunchPage();
-      case DrawerSection.leaves:
-        return const LeaveMainPage();
-      case DrawerSection.reports:
-        return const ReportsMainPage();
-      case DrawerSection.overtime:
-        return const OvertimePage();
-      case DrawerSection.schedule:
-        return const SchedulePage();
-      case DrawerSection.history:
-        return const HistoryPage();
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final section = ref.watch(drawerSectionProvider);
-    final user = ref.watch(authProvider).user;
+    final currentTab = ref.watch(currentTabProvider);
 
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: _buildBody(currentTab),
+      bottomNavigationBar: _buildBottomNav(context, ref, currentTab),
+    );
+  }
+
+  Widget _buildBody(NavTab tab) {
+    switch (tab) {
+      case NavTab.home:
+        return const EmpDashHome();
+      case NavTab.history:
+        return const _HistoryWrapper();
+      case NavTab.reports:
+        return const _ReportsWrapper();
+      case NavTab.profile:
+        return const _ProfileWrapper();
+    }
+  }
+
+  Widget _buildBottomNav(
+      BuildContext context, WidgetRef ref, NavTab currentTab) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 20,
+            offset: const Offset(0, -5),
+          ),
+        ],
+        borderRadius: const BorderRadius.only(
+          topLeft: Radius.circular(24),
+          topRight: Radius.circular(24),
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.only(
+          topLeft: Radius.circular(24),
+          topRight: Radius.circular(24),
+        ),
+        child: BottomNavigationBar(
+          currentIndex: currentTab.index,
+          onTap: (index) {
+            ref.read(currentTabProvider.notifier).state = NavTab.values[index];
+          },
+          type: BottomNavigationBarType.fixed,
+          backgroundColor: Colors.white,
+          selectedItemColor: AppColors.primary,
+          unselectedItemColor: Colors.grey[400],
+          selectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 12,
+          ),
+          unselectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w500,
+            fontSize: 12,
+          ),
+          elevation: 0,
+          items: [
+            _buildNavItem(
+              icon: Icons.home_outlined,
+              activeIcon: Icons.home,
+              label: 'Home',
+              isSelected: currentTab == NavTab.home,
+            ),
+            _buildNavItem(
+              icon: Icons.history_outlined,
+              activeIcon: Icons.history,
+              label: 'History',
+              isSelected: currentTab == NavTab.history,
+            ),
+            _buildNavItem(
+              icon: Icons.bar_chart_outlined,
+              activeIcon: Icons.bar_chart,
+              label: 'Reports',
+              isSelected: currentTab == NavTab.reports,
+            ),
+            _buildNavItem(
+              icon: Icons.person_outline,
+              activeIcon: Icons.person,
+              label: 'Profile',
+              isSelected: currentTab == NavTab.profile,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  BottomNavigationBarItem _buildNavItem({
+    required IconData icon,
+    required IconData activeIcon,
+    required String label,
+    required bool isSelected,
+  }) {
+    return BottomNavigationBarItem(
+      icon: Container(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Icon(icon),
+      ),
+      activeIcon: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: AppColors.primary.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(activeIcon),
+      ),
+      label: label,
+    );
+  }
+}
+
+/// Wrapper for History page with AppBar
+class _HistoryWrapper extends StatelessWidget {
+  const _HistoryWrapper();
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.primary,
         elevation: 0,
-        title: Text(_titleFor(section), style: AppTextStyles.appBar),
-        centerTitle: true,
-        leading: Builder(
-          builder: (ctx) => IconButton(
-            icon: const Icon(Icons.menu, color: Colors.white),
-            onPressed: () => Scaffold.of(ctx).openDrawer(),
+        title: const Text(
+          'Attendance History',
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
           ),
         ),
-        actions: [
-          if (section == DrawerSection.home)
-            IconButton(
-              icon: const Icon(Icons.refresh, color: Colors.white),
-              onPressed: () {
-                ref.invalidate(todayAttendanceProvider);
-              },
-            ),
-        ],
+        centerTitle: true,
+        automaticallyImplyLeading: false,
       ),
-      drawer: _buildDrawer(context, ref, user),
-      body: _pageFor(section),
+      body: const HistoryPage(),
     );
   }
+}
 
-  Widget _buildDrawer(BuildContext context, WidgetRef ref, user) {
-    final section = ref.watch(drawerSectionProvider);
+/// Wrapper for Reports page with AppBar
+class _ReportsWrapper extends StatelessWidget {
+  const _ReportsWrapper();
 
-    void navigate(DrawerSection s) {
-      ref.read(drawerSectionProvider.notifier).state = s;
-      Navigator.pop(context);
-    }
-
-    return Drawer(
-      child: Column(
-        children: [
-          UserAccountsDrawerHeader(
-            decoration: const BoxDecoration(color: AppColors.primary),
-            accountName: Text(user?.name ?? '---',
-                style:
-                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            accountEmail: Text(user?.email ?? '---'),
-            currentAccountPicture: CircleAvatar(
-              backgroundColor: Colors.white,
-              child: Text(
-                user?.initials ?? 'E',
-                style: const TextStyle(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 22),
-              ),
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: [
-                _tile(context, Icons.home_outlined, 'Home', DrawerSection.home,
-                    section, navigate),
-                _tile(context, Icons.person_outline, 'Profile',
-                    DrawerSection.profile, section, navigate),
-                _tile(context, Icons.login_outlined, 'Check In',
-                    DrawerSection.geoPunch, section, navigate),
-                _tile(context, Icons.event_available_outlined, 'Leaves',
-                    DrawerSection.leaves, section, navigate),
-                _tile(context, Icons.bar_chart, 'Reports',
-                    DrawerSection.reports, section, navigate),
-                _tile(context, Icons.schedule, 'Overtime',
-                    DrawerSection.overtime, section, navigate),
-                _tile(context, Icons.calendar_today_outlined, 'Schedule',
-                    DrawerSection.schedule, section, navigate),
-                _tile(context, Icons.history, 'History', DrawerSection.history,
-                    section, navigate),
-                const Divider(indent: 16, endIndent: 16),
-                ListTile(
-                  leading: const Icon(Icons.logout, color: Colors.red),
-                  title: const Text('Log Out',
-                      style: TextStyle(
-                          color: Colors.red, fontWeight: FontWeight.w600)),
-                  onTap: () => _confirmLogout(context, ref),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(
-              'v1.0.0 • ${user?.companyName ?? "Employee Portal"}',
-              style: TextStyle(color: Colors.grey[400], fontSize: 11),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _tile(
-    BuildContext context,
-    IconData icon,
-    String title,
-    DrawerSection target,
-    DrawerSection current,
-    void Function(DrawerSection) navigate, {
-    Color? color,
-  }) {
-    final sel = current == target;
-    final tileColor = color ?? AppColors.primary;
-    return ListTile(
-      leading: Icon(icon, color: sel ? tileColor : Colors.grey[600]),
-      title: Text(title,
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        elevation: 0,
+        title: const Text(
+          'Reports',
           style: TextStyle(
-            color: sel ? tileColor : AppColors.darkGrey,
-            fontWeight: sel ? FontWeight.bold : FontWeight.normal,
-            fontSize: 15,
-          )),
-      selected: sel,
-      selectedTileColor: tileColor.withOpacity(0.08),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
-      onTap: () => navigate(target),
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        centerTitle: true,
+        automaticallyImplyLeading: false,
+      ),
+      body: const ReportsMainPage(),
+    );
+  }
+}
+
+/// Wrapper for Profile page with AppBar and Logout
+class _ProfileWrapper extends ConsumerWidget {
+  const _ProfileWrapper();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        elevation: 0,
+        title: const Text(
+          'Profile',
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        centerTitle: true,
+        automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout, color: Colors.white),
+            onPressed: () => _confirmLogout(context, ref),
+            tooltip: 'Logout',
+          ),
+        ],
+      ),
+      body: const EmpProfilePage(),
     );
   }
 
   void _confirmLogout(BuildContext context, WidgetRef ref) {
-    Navigator.pop(context);
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
@@ -211,15 +233,27 @@ class EmpMainPage extends ConsumerWidget {
         content: const Text('Are you sure you want to log out?'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: Colors.grey[600]),
+            ),
+          ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
             onPressed: () {
               Navigator.pop(context);
               ref.read(authProvider.notifier).logout();
             },
-            child: const Text('Logout', style: TextStyle(color: Colors.white)),
+            child: const Text(
+              'Logout',
+              style: TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),

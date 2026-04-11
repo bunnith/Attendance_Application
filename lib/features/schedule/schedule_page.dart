@@ -24,42 +24,62 @@ class SchedulePage extends ConsumerWidget {
     final weekStart = _getWeekStartDate(weekOffset);
     final scheduleAsync = ref.watch(myScheduleProvider(weekStart));
 
-    return Column(
-      children: [
-        // Week navigation header
-        _WeekNavigator(
-          weekOffset: weekOffset,
-          onPrevious: () =>
-              ref.read(weekOffsetProvider.notifier).state = weekOffset - 1,
-          onNext: () =>
-              ref.read(weekOffsetProvider.notifier).state = weekOffset + 1,
-          onToday: () => ref.read(weekOffsetProvider.notifier).state = 0,
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        elevation: 0,
+        title: const Text('My Schedule', style: AppTextStyles.appBar),
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () => Navigator.pop(context),
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.today, color: Colors.white),
+            onPressed: () => ref.read(weekOffsetProvider.notifier).state = 0,
+            tooltip: 'Go to Today',
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // Week navigation header
+          _WeekNavigator(
+            weekOffset: weekOffset,
+            onPrevious: () =>
+                ref.read(weekOffsetProvider.notifier).state = weekOffset - 1,
+            onNext: () =>
+                ref.read(weekOffsetProvider.notifier).state = weekOffset + 1,
+            onToday: () => ref.read(weekOffsetProvider.notifier).state = 0,
+          ),
 
-        // Schedule content
-        Expanded(
-          child: scheduleAsync.when(
-            data: (schedule) => _ScheduleContent(schedule: schedule),
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(e.toString(),
-                      style: const TextStyle(color: AppColors.error),
-                      textAlign: TextAlign.center),
-                  const SizedBox(height: 12),
-                  ElevatedButton(
-                    onPressed: () =>
-                        ref.invalidate(myScheduleProvider(weekStart)),
-                    child: const Text('Retry'),
-                  ),
-                ],
+          // Schedule content
+          Expanded(
+            child: scheduleAsync.when(
+              data: (schedule) => _ScheduleContent(schedule: schedule),
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(e.toString(),
+                        style: const TextStyle(color: AppColors.error),
+                        textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: () =>
+                          ref.invalidate(myScheduleProvider(weekStart)),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

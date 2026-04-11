@@ -105,19 +105,76 @@ class _QrOnboardingPageState extends ConsumerState<QrOnboardingPage>
     if (authState.status == AuthStatus.authenticated) {
       // Success — AuthGate in main.dart will handle navigation
     } else {
-      _showError(authState.error ?? 'Login failed. Please try again.');
+      // Show detailed error message
+      final errorMessage = _getReadableErrorMessage(authState.error);
+      _showError(errorMessage);
       setState(() => _isProcessing = false);
       _scannerCtrl?.start();
     }
+  }
+
+  /// Convert technical errors to user-friendly messages
+  String _getReadableErrorMessage(String? error) {
+    if (error == null) return 'Login failed. Please try again.';
+
+    final lowerError = error.toLowerCase();
+
+    // Network/connection errors
+    if (lowerError.contains('timeout') || lowerError.contains('timed out')) {
+      return 'Server took too long to respond. Check your network and try again.';
+    }
+    if (lowerError.contains('no internet') ||
+        lowerError.contains('connection error')) {
+      return 'Cannot reach server. Make sure you\'re on the same WiFi as the server.';
+    }
+    if (lowerError.contains('connection refused') ||
+        lowerError.contains('failed host lookup')) {
+      return 'Server is not reachable. Check if the server is running.';
+    }
+
+    // QR code errors
+    if (lowerError.contains('invalid') && lowerError.contains('qr')) {
+      return 'Invalid or expired QR code. Ask your admin for a new one.';
+    }
+    if (lowerError.contains('expired')) {
+      return 'QR code has expired. Ask your admin for a new one.';
+    }
+
+    // Device errors
+    if (lowerError.contains('another device')) {
+      return 'This account is registered on another device. Contact admin to reset.';
+    }
+
+    // Account errors
+    if (lowerError.contains('deactivated') ||
+        lowerError.contains('suspended')) {
+      return 'Your account is not active. Contact your admin.';
+    }
+
+    // Return original message if no specific match
+    return error;
   }
 
   void _showError(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
+        content: Row(
+          children: [
+            const Icon(Icons.error_outline, color: Colors.white, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+          ],
+        ),
         backgroundColor: AppColors.error,
-        duration: const Duration(seconds: 3),
+        duration: const Duration(seconds: 5),
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.all(16),
       ),
     );
   }

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../api/app_constants.dart';
+
 // ── Office Location (for geofencing) ──
 class OfficeLocation {
   final int id;
@@ -143,6 +145,20 @@ class AppUser {
   bool get canUseQr => canUseMethod('qr');
   bool get canUseAutoGeofence => canUseMethod('auto_geofence');
 
+  static String? _normalizeProfilePhoto(dynamic value) {
+    if (value == null) return null;
+
+    final raw = value.toString().trim();
+    if (raw.isEmpty) return null;
+    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+
+    final apiBase = AppConstants.baseUrl.replaceAll(RegExp(r'/api$'), '');
+    final path = raw.startsWith('/') ? raw.substring(1) : raw;
+
+    if (path.startsWith('storage/')) return '$apiBase/$path';
+    return '$apiBase/storage/$path';
+  }
+
   factory AppUser.fromJson(Map<String, dynamic> json) => AppUser(
         id: json['id'],
         name: json['name'] ?? '',
@@ -157,7 +173,11 @@ class AppUser {
             ? Map<String, dynamic>.from(json['department'])
             : null,
         isActive: json['is_active'] ?? true,
-        profilePhoto: json['profile_photo'],
+        profilePhoto: _normalizeProfilePhoto(
+          json['profile_photo'] ??
+              json['profile_photo_url'] ??
+              json['profile_photo_path'],
+        ),
         twoFactorEnabled: json['two_factor_enabled'],
         checkinMode: json['checkin_mode'] is List
             ? List<String>.from(json['checkin_mode'])
@@ -521,4 +541,87 @@ class PaginatedResponse<T> {
   });
 
   bool get hasMore => currentPage < lastPage;
+}
+
+// ── Auto Geofence Result (from /location-update API) ──
+/// Result from the auto geofence location update API.
+/// This is returned when the Flutter background service sends location updates.
+class AutoGeofenceResult {
+  /// Whether user is currently inside any office geofence zone
+  final bool insideGeofence;
+
+  /// The matched location details (id, name, radius) if inside
+  final Map<String, dynamic>? location;
+
+  /// Event type: 'enter', 'exit', 'enter_waiting', 'enter_pending_wifi', or null
+  final String? event;
+
+  /// Human-readable status/result message
+  final String? message;
+
+  /// Attendance record if check-in/out occurred
+  final AttendanceRecord? attendance;
+
+  /// Method used for attendance: 'gps', 'auto_geofence', 'gps_wifi', etc.
+  final String? method;
+
+  /// Grace period in minutes before auto-checkout (only on exit event)
+  final int? gracePeriodMinutes;
+
+  /// Exit time string (only on exit event)
+  final String? exitTime;
+
+  /// Minimum stay minutes required (only on enter event)
+  final int? minimumStayMinutes;
+
+  AutoGeofenceResult({
+    required this.insideGeofence,
+    this.location,
+    this.event,
+    this.message,
+    this.attendance,
+    this.method,
+    this.gracePeriodMinutes,
+    this.exitTime,
+    this.minimumStayMinutes,
+  });
+
+  /// Check if this result indicates a successful check-in
+  bool get isCheckedIn => event == 'enter' && attendance != null;
+
+  /// Check if this result indicates an exit (checkout pending)
+  bool get isExited => event == 'exit';
+
+  /// Check if waiting for minimum stay requirement
+  bool get isWaitingMinimumStay => event == 'enter_waiting';
+
+  /// Check if waiting for WiFi validation
+  bool get isWaitingWifi => event == 'enter_pending_wifi';
+
+  /// Get the location name if available
+  String? get locationName => location?['name'];
+
+  /// Get the location ID if available
+  int? get locationId => location?['id'];
+
+  factory AutoGeofenceResult.fromJson(Map<String, dynamic> json) =>
+      AutoGeofenceResult(
+        insideGeofence: json['inside_geofence'] ?? false,
+        location: json['location'] is Map
+            ? Map<String, dynamic>.from(json['location'])
+            : null,
+        event: json['event'],
+        message: json['message'],
+        attendance: json['attendance'] != null
+            ? AttendanceRecord.fromJson(json['attendance'])
+            : null,
+        method: json['method'],
+        gracePeriodMinutes: json['grace_period_minutes'],
+        exitTime: json['exit_time'],
+        minimumStayMinutes: json['minimum_stay_minutes'],
+      );
+
+  @override
+  String toString() =>
+      'AutoGeofenceResult(inside: $insideGeofence, event: $event, location: $locationName, message: $message)';
 }

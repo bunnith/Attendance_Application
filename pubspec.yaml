@@ -30,6 +30,10 @@ dependencies:
   firebase_messaging: ^15.0.1
   flutter_local_notifications: ^17.1.2
 
+  # Battery & Activity Recognition (for battery-efficient geofencing)
+  battery_plus: ^6.0.1
+  sensors_plus: ^5.0.1
+
   # Offline storage (Hive)
   hive: ^2.2.3
   hive_flutter: ^1.1.0

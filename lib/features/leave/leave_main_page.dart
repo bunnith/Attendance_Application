@@ -12,29 +12,44 @@ class LeaveMainPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _card(context,
-              title: 'LEAVE APPLICATION',
-              subtitle: 'Apply for a new leave',
-              icon: Icons.event_available,
-              color: Colors.orange,
-              onTap: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const LeaveRequestPage()))),
-          const SizedBox(height: 20),
-          _card(context,
-              title: 'LEAVE DETAILS',
-              subtitle: 'View approved and pending leaves',
-              icon: Icons.history,
-              color: Colors.purple,
-              onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const LeavesHistoryPage()))),
-        ],
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        elevation: 0,
+        title: const Text('Leave Management', style: AppTextStyles.appBar),
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () => Navigator.pop(context),
+        ),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _card(context,
+                title: 'LEAVE APPLICATION',
+                subtitle: 'Apply for a new leave',
+                icon: Icons.event_available,
+                color: AppColors.primary,
+                onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const LeaveRequestPage()))),
+            const SizedBox(height: 20),
+            _card(context,
+                title: 'LEAVE DETAILS',
+                subtitle: 'View approved and pending leaves',
+                icon: Icons.history,
+                color: AppColors.primaryLight,
+                onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const LeavesHistoryPage()))),
+          ],
+        ),
       ),
     );
   }
